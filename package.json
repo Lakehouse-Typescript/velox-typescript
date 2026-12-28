@@ -1,0 +1,85 @@
+{
+  "name": "velox-typescript",
+  "version": "0.1.0",
+  "description": "Build and run vectorized query plans with encoded columns, streaming batches and analytical operators in TypeScript.",
+  "keywords": [
+    "velox",
+    "typescript",
+    "columnar",
+    "query-engine",
+    "analytics",
+    "vectors"
+  ],
+  "type": "module",
+  "license": "Apache-2.0",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./errors": {
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
+    "./package.json": "./package.json",
+    "./arrow": {
+      "types": "./dist/arrow.d.ts",
+      "default": "./dist/arrow.js"
+    },
+    "./parquet": {
+      "types": "./dist/parquet.d.ts",
+      "default": "./dist/parquet.js"
+    }
+  },
+  "files": [
+    "dist",
+    "examples",
+    "README.md",
+    "FEATURES.md",
+    "LICENSE",
+    "docs"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:reference": "npm run build && node scripts/reference.mjs",
+    "test:package": "npm run build && node scripts/package.mjs",
+    "format": "prettier --write src test examples scripts bench",
+    "format:check": "prettier --check src test examples scripts bench",
+    "prepack": "node --input-type=module -e \"import {rmSync} from 'node:fs'; rmSync('dist', {recursive:true, force:true})\" && npm run build",
+    "test:velox": "npm run build && node scripts/velox.mjs",
+    "bench": "npm run build && node bench/analytics.mjs",
+    "test:coverage": "npm run build && node --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": ">=22",
+    "arrow-typescript": ">=0.1.0",
+    "parquet-typescript": ">=0.4.0",
+    "prettier": ">=3",
+    "typescript": ">=5.9"
+  },
+  "prettier": {
+    "singleQuote": true,
+    "printWidth": 110,
+    "trailingComma": "all"
+  },
+  "peerDependencies": {
+    "arrow-typescript": ">=0.1.0",
+    "parquet-typescript": ">=0.4.0"
+  },
+  "peerDependenciesMeta": {
+    "arrow-typescript": {
+      "optional": true
+    },
+    "parquet-typescript": {
+      "optional": true
+    }
+  }
+}
