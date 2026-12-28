@@ -1,8 +1,8 @@
 # Velox TypeScript — Vectorized query execution for Node.js
 
-Run [Velox-style queries](https://facebookincubator.github.io/velox/velox-in-10-min.html) over columnar data in TypeScript. Filter, join and aggregate batches in one Node.js process with in-memory operator state.
+Run [Velox-style queries](https://facebookincubator.github.io/velox/velox-in-10-min.html) over columnar data in TypeScript. Filter, join and aggregate batches in one Node.js process with in-memory operator state. The core runs entirely on the Node.js standard library.
 
-Node.js 22.18+ · Zero core runtime dependencies · [Features](FEATURES.md) · [Apache 2.0](LICENSE)
+Node.js 22.18+ · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/velox-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
 ## Quick start
 
