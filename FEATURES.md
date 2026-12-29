@@ -8,7 +8,7 @@ This package implements a collection of [Velox execution concepts](https://faceb
 | Expressions | Arithmetic, predicates, three-valued logic, casts, conditional selection, Unicode strings, array and map access, scalar callbacks, shared calculations | [Expressions](docs/EXPRESSIONS.md) |
 | Plans | Values, scans, filter, project, limit, stable sorting, TopN, unnest, distinct, set and multiset operations | [Plans](docs/PLANS.md) |
 | Joins | Inner, left, right, full, semi, anti and cross, composite keys, residual predicates, null-safe equality and single-key null-aware anti | [Joins](docs/PLANS.md#join-orders-to-a-lookup) |
-| Grouping | Global and keyed aggregation, per-measure filters and distinct inputs, compensated sums, bigint totals, variance and collection functions | [Aggregates](docs/ANALYTICS.md) |
+| Grouping | Global and keyed aggregation, per-measure filters and distinct inputs, exact accumulation for sums, means and variance, bigint totals and collection functions | [Aggregates](docs/ANALYTICS.md) |
 | Windows | Ranking, distribution, offsets, frame values and aggregate windows with ROWS offsets and peer-based RANGE bounds | [Windows](docs/ANALYTICS.md) |
 | Execution | Async pull, early close, cooperative cancellation, logical buffer limits, explain plans and per-operator statistics | [Diagnostics](docs/PLANS.md#streaming-and-diagnostics) |
 | Arrow | Record batches, tables, IPC files and streams, schema inference, explicit schemas and incremental encoding | [Arrow](docs/ARROW.md) |

@@ -39,6 +39,12 @@ Counts start at zero. Other measures return null until they receive a value.
 | `variance(x)`, `stddev(x)` | Sample variance and standard deviation for at least two values |
 | `variancePop(x)`, `stddevPop(x)` | Population variance and standard deviation |
 
+For finite inputs, totals and sums of squares retain the exact binary values
+across batches and window frames. Each statistic rounds once to its result
+type. For example, `[1e16, 1e16 + 2]` has population variance `1` in either
+order. The population standard deviation of `[1e308, -1e308]` is `1e308`,
+even though the corresponding variance rounds to infinity.
+
 `.filter(condition)` evaluates the input expressions only for rows where the
 condition is true. `.distinct()` keeps the first occurrence of each argument
 tuple. For example, `agg.countDistinct('price')` means

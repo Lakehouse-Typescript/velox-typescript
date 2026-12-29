@@ -175,6 +175,81 @@ test('numerics preserve bigint sums and variance, and compensate for floating ca
   );
 });
 
+test('integer means round once, including ties and groups above the safe integer range', async () => {
+  const b = 1n << 53n;
+  const x = [b + 1n, b + 2n, null, b + 1n, -b - 1n, -b - 2n, b, b + 2n, b + 2n, b + 4n];
+  const g = [1, 1, 1, 1, 2, 2, 3, 3, 4, 4];
+  const a = Number(b);
+  const query = fromColumns({ x, g }).aggregate(['g'], {
+    mean: agg.avg('x'),
+    unique: agg.avg('x').distinct(),
+  });
+  assert.deepEqual(await query.toRows({ batchSize: 1 }), [
+    { g: 1, mean: a + 2, unique: a + 2 },
+    { g: 2, mean: -a - 2, unique: -a - 2 },
+    { g: 3, mean: a, unique: a },
+    { g: 4, mean: a + 4, unique: a + 4 },
+  ]);
+});
+
+test('sums and averages keep finite balances across overflow, cancellation and subnormal ties', async () => {
+  const max = Number.MAX_VALUE;
+  const tiny = Number.MIN_VALUE;
+  for (const [x, sum, mean] of [
+    [[max, max], Infinity, max],
+    [[max, max, 5, -max, -max], 5, 1],
+    [[1e25, 1e10, 1e-20, -1e10, -1e25], 1e-20, 1e-20 / 5],
+    [[tiny, 0], tiny, 0],
+    [[-tiny, 0], -tiny, -0],
+    [[tiny, 2 * tiny], 3 * tiny, 2 * tiny],
+    [[max, max, -Infinity], -Infinity, -Infinity],
+    [[1.25, Infinity, -Infinity], NaN, NaN],
+  ]) {
+    const query = fromColumns({ x }).aggregate([], { sum: agg.sum('x'), mean: agg.avg('x') });
+    assert.deepEqual(await query.toRows({ batchSize: 2 }), [{ sum, mean }]);
+  }
+});
+
+test('dispersion preserves adjacent values and rounds standard deviation in its own units', async () => {
+  const huge = 1n << 1200n;
+  for (const [x, variance, deviation] of [
+    [[1e16, 1e16 + 2], 1, 1],
+    [[1e16 + 2, 1e16], 1, 1],
+    [[huge + 1n, huge + 3n], 1, 1],
+    [[1e308, -1e308], Infinity, 1e308],
+    [[1e-200, -1e-200], 0, 1e-200],
+    [[Number.MIN_VALUE, -Number.MIN_VALUE], 0, Number.MIN_VALUE],
+    [[Infinity, 1], NaN, NaN],
+  ]) {
+    const query = fromColumns({ x }).aggregate([], {
+      v: agg.variancePop('x'),
+      s: agg.stddevPop('x'),
+      sample: agg.variance('x'),
+    });
+    assert.deepEqual(await query.toRows(), [{ v: variance, s: deviation, sample: variance * 2 }]);
+  }
+});
+
+test('sliding numeric summaries match fresh scans after outliers leave each frame', async () => {
+  const max = Number.MAX_VALUE;
+  const x = [null, max, max, -max, 1, 0.25, 1e-300, 4, Infinity, 5, -Infinity, 0, 3, 7, 11, 13];
+  const metrics = {
+    total: agg.sum('x'),
+    mean: agg.avg('x'),
+    sample: agg.stddev('x'),
+    population: agg.variancePop('x'),
+  };
+  const rows = await fromColumns({ x })
+    .window({ frame: { type: 'rows', start: -3 } }, metrics)
+    .toRows({ batchSize: 2 });
+  for (const [i, row] of rows.entries()) {
+    const frame = x.slice(Math.max(0, i - 3), i + 1);
+    const [expected] = await fromColumns({ x: frame }).aggregate([], metrics).toRows();
+    assert.deepEqual(row, { x: x[i], ...expected });
+  }
+  assert.equal(rows.at(-1).total, 34);
+});
+
 test('window sort is stable across batches and writes results to their original rows', async () => {
   const source = fromColumns({ g: [null, 'a', null, 'a', null, 'b'], x: [3, 8, 3, 2, 4, 7] });
   const query = source.window(

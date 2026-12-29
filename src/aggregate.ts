@@ -2,6 +2,7 @@ import { VeloxError } from './errors.js';
 import type { ExecutionContext } from './execution.js';
 import { col, evaluateAll, Expr, ifElse } from './expression.js';
 import { compareValues, keyOf } from './keys.js';
+import { NumericTotals } from './numeric.js';
 import { RowVector, type Vector } from './vector.js';
 
 export type AggregateInput<T = unknown> = string | Expr<T>;
@@ -149,11 +150,7 @@ export class AggregateState {
   private value: unknown = null;
   private best: unknown = null;
   private numericType?: 'number' | 'bigint';
-  private sum = 0;
-  private correction = 0;
-  private integer = 0n;
-  private mean = 0;
-  private m2 = 0;
+  private totals?: NumericTotals;
 
   constructor(measure: Aggregate, retain?: () => void) {
     this.kind = measure.kind;
@@ -218,31 +215,8 @@ export class AggregateState {
     if (this.numericType && typeof x !== this.numericType)
       throw new VeloxError('TYPE', this.kind + ' requires a consistent numeric type');
     this.numericType = typeof x === 'number' ? 'number' : 'bigint';
-    if (this.kind === 'sum' || this.kind === 'avg') {
-      if (typeof x === 'bigint') {
-        this.integer += x;
-        return;
-      }
-      this.addNumber(x);
-      return;
-    }
-    // Center bigint inputs before conversion to keep adjacent large integers distinct.
-    if (typeof x === 'bigint' && this.count === 1) this.integer = x;
-    const y = typeof x === 'bigint' ? Number(x - this.integer) : x;
-    const delta = y - this.mean;
-    this.mean += delta / this.count;
-    this.m2 += delta * (y - this.mean);
-  }
-
-  private addNumber(x: number): void {
-    // Neumaier compensation keeps small terms through large cancellations.
-    const total = this.sum + x;
-    if (Number.isFinite(total)) {
-      this.correction += Math.abs(this.sum) >= Math.abs(x) ? this.sum - total + x : x - total + this.sum;
-    } else {
-      this.correction = 0;
-    }
-    this.sum = total;
+    this.totals ??= new NumericTotals();
+    this.totals.add(x, this.kind !== 'sum' && this.kind !== 'avg');
   }
 
   // Merge adjacent summaries in input order. Callers retain the leftmost
@@ -251,6 +225,7 @@ export class AggregateState {
     if (next.count === 0) return;
     if (this.count === 0) {
       Object.assign(this, next);
+      this.totals = next.totals?.copy();
       return;
     }
     if (this.numericType !== next.numericType)
@@ -270,25 +245,16 @@ export class AggregateState {
       }
       case 'sum':
       case 'avg':
-        if (this.numericType === 'bigint') this.integer += next.integer;
-        else {
-          this.addNumber(next.sum);
-          this.addNumber(next.correction);
-        }
+      case 'variance':
+      case 'variancePop':
+      case 'stddev':
+      case 'stddevPop':
+        this.totals!.append(next.totals!);
         break;
       case 'boolAnd':
       case 'boolOr':
         if (next.value === (this.kind === 'boolOr')) this.value = next.value;
         break;
-      case 'variance':
-      case 'variancePop':
-      case 'stddev':
-      case 'stddevPop': {
-        const delta = Number(next.integer - this.integer) + next.mean - this.mean;
-        this.m2 += next.m2 + (delta * delta * this.count * next.count) / n;
-        this.mean += (delta * next.count) / n;
-        break;
-      }
     }
     this.count = n;
   }
@@ -299,21 +265,19 @@ export class AggregateState {
     switch (this.kind) {
       case 'arrayAgg':
         return this.values!.slice();
-      case 'sum':
-        return this.numericType === 'bigint' ? this.integer : this.sum + this.correction;
-      case 'avg': {
-        if (this.numericType === 'number') return (this.sum + this.correction) / this.count;
-        const n = BigInt(this.count);
-        return Number(this.integer / n) + Number(this.integer % n) / this.count;
+      case 'sum': {
+        const total = this.totals!.total();
+        return this.numericType === 'bigint' ? total : Number(total);
       }
+      case 'avg':
+        return this.totals!.average(this.count);
       case 'variance':
       case 'variancePop':
       case 'stddev':
       case 'stddevPop': {
         const divisor = this.kind.endsWith('Pop') ? this.count : this.count - 1;
         if (divisor === 0) return null;
-        const variance = this.m2 / divisor;
-        return this.kind.startsWith('stddev') ? Math.sqrt(variance) : variance;
+        return this.totals!.dispersion(this.count, divisor, this.kind.startsWith('stddev'));
       }
       default:
         return this.value;
