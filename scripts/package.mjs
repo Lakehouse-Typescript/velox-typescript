@@ -47,6 +47,7 @@ try {
     'examples/files.ts',
     'docs/PLANS.md',
     'docs/ARROW.md',
+    'docs/SUBSTRAIT.md',
     'docs/PARQUET.md',
   ])
     assert.ok(files.has(name), 'Missing ' + name);
@@ -77,6 +78,7 @@ try {
     ).trim(),
     '7',
   );
+  node('--input-type=module', '-e', "import 'velox-typescript/substrait'");
   const readme = readFileSync(join(installed, 'README.md'), 'utf8');
   const quickstart = readme.match(/\x60{3}js\n([\s\S]*?)\x60{3}/);
   assert.ok(quickstart);

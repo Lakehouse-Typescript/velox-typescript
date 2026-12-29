@@ -17,6 +17,7 @@ import {
   type IPCWriteOptions,
   type Schema,
 } from 'arrow-typescript';
+import { arrowSources } from './arrow-sources.js';
 import { VeloxError } from './errors.js';
 import { fields, requireSchema, type ExecutionContext, type ExecutionOptions } from './execution.js';
 import { scan, type PlanBuilder } from './plan.js';
@@ -65,10 +66,6 @@ function wrap(batch: RecordBatch): RowVector {
   return new RowVector(Object.fromEntries(columns), batch.numRows);
 }
 
-// Only the original scan has an exact Arrow schema, including schema-only input.
-// Derived plans can change types, names and nullability.
-const sources = new WeakMap<object, { schema: Schema; fileMetadata?: Metadata }>();
-
 function arrowScan(
   expected: Schema,
   source: (ctx: ExecutionContext) => Iterable<RecordBatch> | AsyncIterable<RecordBatch>,
@@ -91,7 +88,7 @@ function arrowScan(
     },
     'Arrow [' + names.join(', ') + ']',
   );
-  sources.set(plan, { schema: expected, fileMetadata });
+  arrowSources.set(plan, { schema: expected, fileMetadata });
   return plan;
 }
 
@@ -214,7 +211,7 @@ export async function toArrow<R extends object>(
   expected?: Schema,
   options: ExecutionOptions = {},
 ): Promise<Table> {
-  const source = sources.get(plan);
+  const source = arrowSources.get(plan);
   const output = expected ?? source?.schema;
   if (output) {
     checkFields(plan.names, output);

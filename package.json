@@ -40,6 +40,10 @@
       "types": "./dist/arrow.d.ts",
       "default": "./dist/arrow.js"
     },
+    "./substrait": {
+      "types": "./dist/substrait.d.ts",
+      "default": "./dist/substrait.js"
+    },
     "./parquet": {
       "types": "./dist/parquet.d.ts",
       "default": "./dist/parquet.js"

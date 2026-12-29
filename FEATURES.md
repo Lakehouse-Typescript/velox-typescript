@@ -7,6 +7,7 @@ This package implements a collection of [Velox execution concepts](https://faceb
 | Columnar data | Flat and typed columns, constant and dictionary encodings, lazy loading, decoded views, selection bitmaps, nested arrays and maps | [Vectors](docs/VECTORS.md) |
 | Expressions | Arithmetic, predicates, three-valued logic, casts, conditional selection, Unicode strings, array and map access, scalar callbacks, shared calculations | [Expressions](docs/EXPRESSIONS.md) |
 | Plans | Values, scans, filter, project, limit, stable sorting, TopN, unnest, distinct, set and multiset operations | [Plans](docs/PLANS.md) |
+| Substrait | Named table binding, typed predicates, ordered fetch and projection through native operators | [Substrait](docs/SUBSTRAIT.md) |
 | Joins | Inner, left, right, full, semi, anti and cross, composite keys, residual predicates, null-safe equality and single-key null-aware anti | [Joins](docs/PLANS.md#join-orders-to-a-lookup) |
 | Grouping | Global and keyed aggregation, per-measure filters and distinct inputs, exact accumulation for sums, means and variance, bigint totals and collection functions | [Aggregates](docs/ANALYTICS.md) |
 | Windows | Ranking, distribution, offsets, frame values and aggregate windows with ROWS offsets and peer-based RANGE bounds | [Windows](docs/ANALYTICS.md) |

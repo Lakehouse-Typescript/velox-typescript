@@ -1,5 +1,7 @@
 import { agg, col, fromColumns, fromRows, lit, PlanBuilder, win, type JoinOptions } from 'velox-typescript';
 
+import { fromSubstrait, type NamedTableQuery } from 'velox-typescript/substrait';
+
 interface Order {
   id: number;
   city: string;
@@ -88,3 +90,16 @@ plan.orderBy('customer');
 plan.hashJoin(lookup, ['city']);
 // @ts-expect-error Mapping targets are checked against the right input.
 plan.hashJoin(lookup, { id: 'missing' });
+
+declare const compiled: NamedTableQuery;
+const bound: PlanBuilder = fromSubstrait(compiled, (path, fields) => {
+  const table: readonly string[] = path;
+  const firstName: string = fields[0].name;
+  void [table, firstName];
+  return plan;
+});
+// @ts-expect-error The resolver binds a plan synchronously. Source batches may still be async.
+fromSubstrait(compiled, async () => plan);
+// @ts-expect-error A raw wire payload goes through compileNamedTableQuery first.
+fromSubstrait(new Uint8Array(), () => plan);
+void bound;
