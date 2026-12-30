@@ -1,10 +1,11 @@
-import type { Metadata, Primitive } from 'arrow-typescript';
+import type { Primitive } from 'arrow-typescript';
 import { arrowSources } from './arrow-sources.js';
 import { VeloxError, checkInteger } from './errors.js';
 import { fields, requireFields } from './execution.js';
 import { call, col, lit, scalar, type Expr } from './expression.js';
 import type { SortKey } from './order.js';
 import { PlanBuilder } from './plan.js';
+import { aggregateRelation, joinRelations, type Bound, type Relation } from './substrait-relations.js';
 
 // Structural input from substrait's compileNamedTableQuery. Wire decoding belongs to the producer.
 export type QueryType = 'bool' | 'i8' | 'i16' | 'i32' | 'i64' | 'string';
@@ -36,7 +37,47 @@ export interface NamedTableQuery {
   readonly fetch?: { readonly count: number; readonly offset?: number };
 }
 
-type QueryField = NamedTableQuery['fields'][number];
+export type QueryField = NamedTableQuery['fields'][number];
+
+export interface QueryScan {
+  readonly kind: 'scan';
+  readonly table: readonly string[];
+  readonly fields: readonly QueryField[];
+}
+
+export interface QuerySelect {
+  readonly kind: 'select';
+  readonly input: RelationalQuery;
+  readonly fields: readonly QueryField[];
+  readonly filters: readonly QueryExpression[];
+  readonly projection: readonly QueryExpression[];
+  readonly orderBy: NamedTableQuery['orderBy'];
+  readonly fetch?: NamedTableQuery['fetch'];
+}
+
+export interface QueryJoin {
+  readonly kind: 'join';
+  readonly left: RelationalQuery;
+  readonly right: RelationalQuery;
+  readonly joinType: 'inner' | 'left';
+  readonly keys: readonly { readonly left: number; readonly right: number }[];
+  readonly fields: readonly QueryField[];
+}
+
+export type QueryMeasure =
+  | { readonly name: 'count'; readonly index?: number }
+  | { readonly name: 'sum' | 'min' | 'max'; readonly index: number };
+
+export interface QueryAggregate {
+  readonly kind: 'aggregate';
+  readonly input: RelationalQuery;
+  readonly groupBy: readonly number[];
+  readonly measures: readonly QueryMeasure[];
+  readonly fields: readonly QueryField[];
+}
+
+/** Structural input from compileRelationalQuery. Positions always refer to the immediate input. */
+export type RelationalQuery = QueryScan | QuerySelect | QueryJoin | QueryAggregate;
 
 const storage: Record<QueryType, readonly Primitive[]> = {
   bool: ['bool'],
@@ -70,13 +111,6 @@ function checkValue(type: QueryType, value: unknown, nullable: boolean, name: st
     }
   }
   throw new VeloxError('TYPE', 'Expected ' + type + ' for ' + name);
-}
-
-interface Bound {
-  expr: Expr;
-  type: Primitive;
-  nullable: boolean;
-  metadata?: Metadata;
 }
 
 function bindFields<R extends object>(input: PlanBuilder<R>, expected: readonly QueryField[]): Bound[] {
@@ -204,44 +238,51 @@ function sortKey(expr: Expr, direction: NamedTableQuery['orderBy'][number]['dire
   }
 }
 
-/** Bind one compiled named table to a reusable native plan, without opening its scan. */
-export function fromSubstrait<R extends object>(
-  query: NamedTableQuery,
-  resolveTable: (path: readonly string[], fields: NamedTableQuery['fields']) => PlanBuilder<R>,
-): PlanBuilder {
-  if (
-    !query ||
-    !Array.isArray(query.table) ||
-    !query.table.length ||
-    query.table.some((part) => typeof part !== 'string' || !part) ||
-    !Array.isArray(query.fields) ||
-    !Array.isArray(query.filters) ||
-    !Array.isArray(query.projection) ||
-    !Array.isArray(query.orderBy)
-  ) {
-    throw new VeloxError('INVALID_ARGUMENT', 'Expected a compiled Substrait named table query');
-  }
-  fields(query.fields.map((field) => field.name));
-  fields(query.projection.map((item) => item.name));
-  for (const field of query.fields) {
+type Resolver<R extends object> = (path: readonly string[], fields: readonly QueryField[]) => PlanBuilder<R>;
+
+function checkFields(schema: readonly QueryField[]): void {
+  if (!Array.isArray(schema)) throw new VeloxError('SCHEMA', 'Expected Substrait fields');
+  fields(schema.map((field) => field?.name));
+  for (const field of schema) {
     checkType(field.type);
     if (typeof field.nullable !== 'boolean') throw new VeloxError('SCHEMA', 'Expected field nullability');
   }
+}
+
+function scan(query: Pick<NamedTableQuery, 'table' | 'fields'>, resolveTable: Resolver<object>): Relation {
+  if (
+    !Array.isArray(query.table) ||
+    !query.table.length ||
+    query.table.some((part) => typeof part !== 'string' || !part)
+  )
+    throw new VeloxError('INVALID_ARGUMENT', 'Expected a compiled Substrait named table query');
+  const plan = resolveTable(query.table, query.fields);
+  if (!(plan instanceof PlanBuilder))
+    throw new VeloxError('SCHEMA', 'Expected a Velox plan for ' + query.table.join('.'));
+  // Each scan can have a different row type. Binding checks its actual column names.
+  return { plan: plan as PlanBuilder, columns: bindFields(plan, query.fields) };
+}
+
+function select(
+  input: Relation,
+  schema: readonly QueryField[],
+  query: Pick<QuerySelect, 'filters' | 'projection' | 'orderBy' | 'fetch'>,
+): Relation {
+  if (!Array.isArray(query.filters) || !Array.isArray(query.projection) || !Array.isArray(query.orderBy))
+    throw new VeloxError('INVALID_ARGUMENT', 'Expected Substrait filters, projection and ordering');
   const { fetch } = query;
   const offset = fetch?.offset === undefined ? 0 : fetch.offset;
   if (fetch !== undefined) {
-    checkInteger(fetch.count, 'Fetch count');
+    checkInteger(fetch?.count, 'Fetch count');
     checkInteger(offset, 'Fetch offset');
   }
-  let plan = resolveTable(query.table, query.fields);
-  if (!(plan instanceof PlanBuilder))
-    throw new VeloxError('SCHEMA', 'Expected a Velox plan for ' + query.table.join('.'));
-  const translate = expressions(query.fields, bindFields(plan, query.fields));
+  let { plan } = input;
+  const translate = expressions(schema, input.columns);
   for (const filter of query.filters) {
-    if (filter.type !== 'bool') throw new VeloxError('TYPE', 'A Substrait filter must be boolean');
+    if (filter?.type !== 'bool') throw new VeloxError('TYPE', 'A Substrait filter must be boolean');
     plan = plan.filter(translate(filter).expr);
   }
-  const order = query.orderBy.map((key) => sortKey(translate(key.expression).expr, key.direction));
+  const order = query.orderBy.map((key) => sortKey(translate(key?.expression).expr, key.direction));
   if (order.length && fetch && Number.isSafeInteger(fetch.count + offset)) {
     plan = plan.topN(fetch.count === 0 ? 0 : fetch.count + offset, order);
     if (offset) plan = plan.limit(fetch.count, offset);
@@ -249,13 +290,56 @@ export function fromSubstrait<R extends object>(
     if (order.length) plan = plan.orderBy(order);
     if (fetch) plan = plan.limit(fetch.count, offset);
   }
-  const projection = query.projection.map(({ name, expression }) => ({ name, ...translate(expression) }));
-  const output = plan.project(Object.fromEntries(projection.map(({ name, expr }) => [name, expr])));
+  return { plan, columns: Array.from(query.projection, translate) };
+}
+
+function relational(query: RelationalQuery, resolveTable: Resolver<object>): Relation {
+  const seen = new Map<RelationalQuery, Relation | null>();
+  function bind(node: RelationalQuery): Relation {
+    if (!node) throw new VeloxError('INVALID_ARGUMENT', 'Expected a compiled Substrait relation');
+    const prior = seen.get(node);
+    if (prior === null) throw new VeloxError('EXPRESSION', 'Cyclic Substrait relation');
+    if (prior) return prior;
+    seen.set(node, null);
+    checkFields(node.fields);
+    let result: Relation;
+    switch (node.kind) {
+      case 'scan':
+        result = scan(node, resolveTable);
+        break;
+      case 'select':
+        result = select(bind(node.input), node.input.fields, node);
+        break;
+      case 'join':
+        result = joinRelations(node, bind(node.left), bind(node.right));
+        break;
+      case 'aggregate':
+        result = aggregateRelation(node, bind(node.input));
+        break;
+      default:
+        throw new VeloxError('INVALID_ARGUMENT', 'Unsupported Substrait relation');
+    }
+    if (node.fields.length !== result.columns.length)
+      throw new VeloxError('SCHEMA', 'Substrait output width differs from its fields');
+    for (const [i, field] of node.fields.entries()) {
+      const column = result.columns[i];
+      if (!storage[field.type].includes(column.type) || (column.nullable && !field.nullable))
+        throw new VeloxError('TYPE', 'Conflicting Substrait result type for ' + field.name);
+      if (field.nullable && !column.nullable) result.columns[i] = { ...column, nullable: true };
+    }
+    seen.set(node, result);
+    return result;
+  }
+  return bind(query);
+}
+
+function outputPlan({ plan, columns }: Relation, names: readonly string[]): PlanBuilder {
+  const output = plan.project(Object.fromEntries(columns.map(({ expr }, i) => [names[i], expr])));
   // The compiled query knows its output types even if no rows survive the filter.
   arrowSources.set(output, {
     schema: {
-      fields: projection.map(({ name, type, nullable, metadata = {} }) => ({
-        name,
+      fields: columns.map(({ type, nullable, metadata = {} }, i) => ({
+        name: names[i],
         type,
         nullable,
         metadata,
@@ -264,4 +348,39 @@ export function fromSubstrait<R extends object>(
     },
   });
   return output;
+}
+
+/** Bind a compiled named table or relational query without opening the underlying scans. */
+export function fromSubstrait<R extends object>(
+  query: NamedTableQuery,
+  resolveTable: Resolver<R>,
+): PlanBuilder;
+export function fromSubstrait(
+  query: NamedTableQuery | RelationalQuery,
+  resolveTable: Resolver<object>,
+): PlanBuilder;
+export function fromSubstrait(
+  query: NamedTableQuery | RelationalQuery,
+  resolveTable: Resolver<object>,
+): PlanBuilder {
+  if (!query || typeof query !== 'object')
+    throw new VeloxError('INVALID_ARGUMENT', 'Expected a compiled Substrait query');
+  if ('kind' in query) {
+    const result = relational(query, resolveTable);
+    return outputPlan(
+      result,
+      query.fields.map((field) => field.name),
+    );
+  }
+  if (!Array.isArray(query.projection))
+    throw new VeloxError('INVALID_ARGUMENT', 'Expected a compiled Substrait named table query');
+  checkFields(query.fields);
+  const names = query.projection.map((item) => item?.name);
+  fields(names);
+  const source = scan(query, resolveTable);
+  const selected = select(source, query.fields, {
+    ...query,
+    projection: query.projection.map((item) => item.expression),
+  });
+  return outputPlan(selected, names);
 }

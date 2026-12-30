@@ -68,11 +68,15 @@
     "prepack": "node --input-type=module -e \"import {rmSync} from 'node:fs'; rmSync('dist', {recursive:true, force:true})\" && npm run build",
     "test:velox": "npm run build && node scripts/velox.mjs",
     "bench": "npm run build && node bench/analytics.mjs",
-    "test:coverage": "npm run build && node --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test test/*.test.mjs"
+    "test:coverage": "npm run build && node --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test test/*.test.mjs",
+    "lint": "node scripts/lint.mjs",
+    "lint:folders": "node scripts/lint.mjs --folders",
+    "lint:code": "oxlint . --disable-nested-config --format unix"
   },
   "devDependencies": {
     "@types/node": ">=22",
     "arrow-typescript": ">=0.1.0",
+    "oxlint": ">=1.95.0",
     "parquet-typescript": ">=0.4.0",
     "prettier": ">=3",
     "typescript": ">=5.9"

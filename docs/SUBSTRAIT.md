@@ -1,6 +1,6 @@
 # Run a Substrait plan in Velox
 
-[`compileNamedTableQuery`](https://github.com/Lakehouse-Typescript/substrait) binds a Substrait plan or Protobuf bytes to one named table. Pass its result to `fromSubstrait` to get a reusable [Velox plan](PLANS.md). The bridge uses the compiled query directly. Your resolver chooses the local data source.
+The [Substrait compiler](https://github.com/Lakehouse-Typescript/substrait) accepts a plan or its Protobuf bytes. Pass the result of `compileNamedTableQuery` for one table or `compileRelationalQuery` for a tree of scans, joins, aggregations and selections. `fromSubstrait` turns either form into a reusable [Velox plan](PLANS.md). Your resolver chooses the source for each scan.
 
 ## Page through orders in an Arrow table
 
@@ -39,9 +39,44 @@ console.log(await plan.toRows()); // [{ orderId: 9007199254740993n }]
 
 The read keeps the two active orders. Velox ranks them by ID, skips the first and names the result `orderId`. Use `plan.explain()` to see the native operators or `await plan.analyze()` for row counts and peak buffered rows.
 
+## Reconcile two Arrow sources
+
+Use `compileRelationalQuery` when a plan contains joins or grouped measures. This example accepts a serialized plan with two named tables, `sales` and `credits`. Its result is ready to share with another Arrow reader.
+
+```js
+import { compileRelationalQuery } from 'substrait';
+import { fromIPC, toIPC } from 'velox-typescript/arrow';
+import { fromSubstrait } from 'velox-typescript/substrait';
+
+export async function reconcile(bytes, salesIPC, creditsIPC) {
+  const tables = new Map([
+    ['sales', fromIPC(salesIPC)],
+    ['credits', fromIPC(creditsIPC)],
+  ]);
+  const query = compileRelationalQuery(bytes);
+  const plan = fromSubstrait(query, (path) => {
+    const table = path.length === 1 && tables.get(path[0]);
+    if (table) return table;
+    throw new Error('Unknown table ' + path.join('.'));
+  });
+  return toIPC(plan, undefined, { format: 'file' });
+}
+```
+
+An inner or left join matches every pair with equal, non-null keys. Composite keys can combine several columns, such as a city and a trip ID. A left join retains sales with no matching credit and gives them null credit fields. Repeated source names stay distinct because each reference uses its position within its immediate input.
+
+| Measure | Input | Result |
+| --- | --- | --- |
+| `count(*)` | All rows | Required `i64` |
+| `count(x)` | Rows with a value for `x` | Required `i64` |
+| `sum(x)` | Signed integers | Nullable `i64` |
+| `min(x)`, `max(x)` | Signed integers | Nullable, same width as `x` |
+
+With an empty input, a global aggregate returns one row with zero counts and null sums and extrema. A grouped aggregate returns zero rows with the declared Arrow schema. Counts and sums use `bigint` in JavaScript. Integer sums accumulate exactly and a final value beyond the signed 64-bit range raises a `TYPE` error.
+
 ## Bind another source
 
-The synchronous resolver receives `(path, fields)` once at planning time. Return any `PlanBuilder`, including `fromColumns`, `fromIPC`, or `scan` with an asynchronous batch factory. Each field index refers to the corresponding entry in `fields`. Velox matches source columns by exact name, so their physical order can vary.
+The synchronous resolver receives `(path, fields)` once per distinct scan node at planning time. Return any `PlanBuilder`, including `fromColumns`, `fromIPC`, or `scan` with an asynchronous batch factory. Each field index refers to the corresponding entry in `fields`. Velox matches source columns by exact name, so their physical order can vary.
 
 | Substrait | JavaScript values | Arrow storage |
 | --- | --- | --- |

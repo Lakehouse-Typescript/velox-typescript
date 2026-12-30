@@ -1,6 +1,6 @@
 import { agg, col, fromColumns, fromRows, lit, PlanBuilder, win, type JoinOptions } from 'velox-typescript';
 
-import { fromSubstrait, type NamedTableQuery } from 'velox-typescript/substrait';
+import { fromSubstrait, type NamedTableQuery, type RelationalQuery } from 'velox-typescript/substrait';
 
 interface Order {
   id: number;
@@ -103,3 +103,12 @@ fromSubstrait(compiled, async () => plan);
 // @ts-expect-error A raw wire payload goes through compileNamedTableQuery first.
 fromSubstrait(new Uint8Array(), () => plan);
 void bound;
+
+declare const relational: RelationalQuery;
+// A join can resolve tables with different column sets.
+const distinctTables: PlanBuilder = fromSubstrait(relational, ([name]) =>
+  name === 'orders' ? plan : lookup,
+);
+// @ts-expect-error Each branch must return a plan.
+fromSubstrait(relational, ([name]) => (name === 'orders' ? plan : null));
+void distinctTables;
