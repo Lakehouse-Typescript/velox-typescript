@@ -87,3 +87,66 @@ test('file inputs report directories as I/O errors during inspection and lazy ex
   const lazy = await fromParquet(tmpdir(), { columns: ['id'] });
   await assert.rejects(lazy.toRows(), { code: 'IO' });
 });
+
+test('borrowed readRange snapshots support lazy scans, filter pushdown and reuse', async () => {
+  const reads = [];
+  const source = {
+    size: bytes.byteLength,
+    readRange(offset, length, signal) {
+      assert.equal(this, source);
+      assert.ok(signal && !signal.aborted);
+      reads.push([offset, length]);
+      const view = Buffer.alloc(length + 1).subarray(1);
+      view.set(bytes.subarray(offset, offset + length));
+      return view;
+    },
+    close: assert.fail,
+    [Symbol.asyncIterator]: assert.fail,
+  };
+  const signal = new AbortController().signal;
+  const columns = ['id', 'units'];
+  const scan = await fromParquet(source, {
+    columns,
+    filter: { column: 'city', op: 'eq', value: 'Köln' },
+    limit: 2,
+    signal,
+  });
+  columns.pop();
+  assert.deepEqual(await scan.limit(0).toRows(), []);
+  assert.deepEqual(reads, []);
+  assert.deepEqual(await scan.toRows({ batchSize: 1 }), [
+    { id: rows[0].id, units: 12 },
+    { id: 4n, units: null },
+  ]);
+  assert.ok(reads.length > 0);
+  assert.deepEqual(await (await fromParquet(source, { signal })).toRows(), rows);
+  assert.deepEqual(await (await fromParquet(Uint8Array.from(bytes).buffer)).toRows(), rows);
+});
+
+test('borrowed Parquet sources validate size, lengths and cancellation', async () => {
+  await assert.rejects(fromParquet({ size: -1, readRange: assert.fail }), { code: 'IO' });
+  for (const data of ['text', new Uint8Array(1), new Uint8Array(bytes.length + 1)]) {
+    await assert.rejects(fromParquet({ size: bytes.length, readRange: () => data }), {
+      code: 'IO',
+      message: /Expected .* Parquet bytes/,
+    });
+  }
+  const controller = new AbortController();
+  const source = {
+    size: bytes.length,
+    async readRange(offset, length, signal) {
+      controller.abort();
+      assert.ok(signal.aborted);
+      return bytes.subarray(offset, offset + length);
+    },
+  };
+  const plan = await fromParquet(source, { columns: ['id'] });
+  await assert.rejects(plan.toRows({ signal: controller.signal }), { code: 'CANCELLED' });
+});
+
+test('Parquet planning groups sibling field paths under a single output name', async () => {
+  const source = { size: 1024, readRange: assert.fail };
+  const plan = await fromParquet(source, { columns: [['event', 'id'], ['event', 'city'], 'stamp'] });
+  assert.deepEqual(plan.names, ['event', 'stamp']);
+  await assert.rejects(fromParquet(source, { columns: [[]] }), { code: 'SCHEMA' });
+});

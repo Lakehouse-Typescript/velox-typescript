@@ -13,9 +13,17 @@ import { fields, requireSchema, type ExecutionOptions } from './execution.js';
 import { scan, type PlanBuilder } from './plan.js';
 import { RowVector, type Row } from './vector.js';
 
-export type ParquetSource = string | URL | Uint8Array | RangeFile;
+export interface RangeSource {
+  readonly size: number;
+  readRange(offset: number, length: number, signal?: AbortSignal): Uint8Array | Promise<Uint8Array>;
+}
+
+export type ParquetSource = string | URL | Uint8Array | ArrayBuffer | RangeFile | RangeSource;
 
 async function openRange(source: ParquetSource): Promise<{ file: RangeFile; handle?: FileHandle }> {
+  if (source instanceof ArrayBuffer) {
+    return openRange(new Uint8Array(source));
+  }
   if (source instanceof Uint8Array) {
     return {
       file: {
@@ -26,7 +34,29 @@ async function openRange(source: ParquetSource): Promise<{ file: RangeFile; hand
       },
     };
   }
-  if (typeof source !== 'string' && !(source instanceof URL)) return { file: source };
+  if (typeof source !== 'string' && !(source instanceof URL)) {
+    if ('read' in source) {
+      return { file: source };
+    }
+    const { size } = source;
+    if (!Number.isSafeInteger(size) || size < 0) {
+      throw new VeloxError('IO', 'Invalid Parquet source size');
+    }
+    return {
+      file: {
+        size,
+        async read(offset, length, signal) {
+          signal?.throwIfAborted();
+          const bytes = await source.readRange(offset, length, signal);
+          signal?.throwIfAborted();
+          if (!(bytes instanceof Uint8Array) || bytes.byteLength !== length) {
+            throw new VeloxError('IO', `Expected ${length} Parquet bytes at offset ${offset}`);
+          }
+          return bytes;
+        },
+      },
+    };
+  }
   const handle = await open(source, 'r');
   try {
     const stat = await handle.stat();
@@ -72,8 +102,10 @@ export async function fromParquet(
   try {
     signal?.throwIfAborted();
     if (snapshot.columns) {
-      names = fields(snapshot.columns);
-      snapshot.columns = names;
+      // Sibling paths share one output vector. Keep the paths for the Parquet reader.
+      snapshot.columns = structuredClone(snapshot.columns);
+      const roots = snapshot.columns.map((column) => (typeof column === 'string' ? column : column[0]));
+      names = fields(snapshot.columns.some(Array.isArray) ? [...new Set(roots)] : roots);
     } else {
       const { file, handle } = await openRange(source);
       try {
