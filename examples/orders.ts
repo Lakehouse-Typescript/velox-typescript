@@ -1,3 +1,5 @@
+// Run `npm run demo` from the repository root.
+
 import { agg, col, fromRows, win } from 'velox-typescript';
 
 const orders = fromRows([

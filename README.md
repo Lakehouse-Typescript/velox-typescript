@@ -2,7 +2,7 @@
 
 Build [Velox-style queries](https://facebookincubator.github.io/velox/velox-in-10-min.html) over columns of data in TypeScript. Filter, join or aggregate a batch, then inspect how many rows each step processed. The core runs in one Node.js process, keeps operator state in memory and uses the Node.js standard library.
 
-Node.js 22.18+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Next step](#compare-results-across-engines) · [Features](https://github.com/Lakehouse-Typescript/velox-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+Node.js 22.18+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Compare results across engines](#compare-results-across-engines) · [Features](https://github.com/Lakehouse-Typescript/velox-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
 ## Quick start
 
@@ -57,6 +57,10 @@ To run a [Substrait query](docs/SUBSTRAIT.md), pass a compiled query and a table
 ## Compare results across engines
 
 The [portable orders example](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/portable-orders.md) executes a shared Substrait plan in Velox and DataFusion. Compare the two tied scores. Both engines return Bonn before Oslo because the order ID breaks the tie.
+
+## Run the example locally
+
+From the repository root, run `npm run demo` after installing dependencies to try the [local example](examples/orders.ts). Oslo ranks first with 44 in revenue, followed by Lima with 30.
 
 ## Install from source
 

@@ -1,5 +1,9 @@
 # Expressions
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md)
+
+[Nulls and selection](#nulls-and-selection) · [Numbers and casts](#numbers-and-casts) · [Functions](#functions) · [Custom scalar functions](#custom-scalar-functions)
+
 Build expressions with `col(name)`, `lit(value)`, and `call(name, ...args)`. Call arguments, comparison operands, and branches accept expressions or literal values. A string such as `'city'` means the text itself. Use `col('city')` to read the column.
 
 ```ts

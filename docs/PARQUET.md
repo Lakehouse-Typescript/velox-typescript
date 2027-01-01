@@ -1,5 +1,7 @@
 # Apache Parquet
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md)
+
 The optional `velox-typescript/parquet` entry point uses `parquet-typescript` for metadata, projected reads and streaming writes. Install it alongside the core package.
 
 ```sh

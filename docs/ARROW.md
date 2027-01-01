@@ -1,5 +1,7 @@
 # Apache Arrow and IPC
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md)
+
 The optional `velox-typescript/arrow` entry point connects query plans to
 [Arrow TypeScript](https://github.com/Lakehouse-Typescript/arrow-typescript).
 Install both packages to exchange tables, record batches and IPC bytes.

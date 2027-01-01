@@ -1,5 +1,9 @@
 # Run a Substrait plan in Velox
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md)
+
+[Page through orders in an Arrow table](#page-through-orders-in-an-arrow-table) · [Reconcile two Arrow sources](#reconcile-two-arrow-sources) · [Bind another source](#bind-another-source) · [Send typed results to Arrow](#send-typed-results-to-arrow)
+
 The [Substrait compiler](https://github.com/Lakehouse-Typescript/substrait) accepts a plan or its Protobuf bytes. Pass the result of `compileNamedTableQuery` for one table or `compileRelationalQuery` for a tree of scans, joins, aggregations and selections. `fromSubstrait` turns either form into a reusable [Velox plan](PLANS.md). Your resolver chooses the source for each scan.
 
 ## Page through orders in an Arrow table

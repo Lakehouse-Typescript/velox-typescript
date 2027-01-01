@@ -1,5 +1,7 @@
 # Working with vectors
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md)
+
 A `RowVector` holds equal-length columns. Use `column(name).get(i)` for one cell,
 `get(i)` for one row, and `toRows()` for a complete batch. Positions start at zero.
 `slice(start, end)` uses an exclusive end and shares the underlying columns.

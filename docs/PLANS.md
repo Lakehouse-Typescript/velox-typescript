@@ -1,5 +1,9 @@
 # Building and running plans
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md)
+
+[Inputs](#inputs) · [Join orders to a lookup](#join-orders-to-a-lookup) · [Transform and combine](#transform-and-combine) · [Streaming and diagnostics](#streaming-and-diagnostics)
+
 Each method returns a new plan. Reuse an input to build multiple reports or execute a plan concurrently with different batch sizes. Callbacks receive expressions keyed by the input column names. They run once while building the plan.
 
 ## Inputs

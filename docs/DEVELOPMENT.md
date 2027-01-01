@@ -1,5 +1,7 @@
 # Velox TypeScript development
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md)
+
 [Build and run the first query](../README.md#quick-start)
 
 | Command | What it checks |

@@ -1,5 +1,7 @@
 # Velox TypeScript features
 
+[Project overview](README.md) · [Quick start](README.md#quick-start)
+
 This package implements a collection of [Velox execution concepts](https://facebookincubator.github.io/velox/velox-in-10-min.html) in TypeScript. The public interface builds plans directly in code. A single Node.js process pulls batches through an operator tree.
 
 | Area | Implemented behavior | Guide |

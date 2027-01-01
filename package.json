@@ -58,6 +58,7 @@
     "docs"
   ],
   "scripts": {
+    "demo": "npm run build && node --experimental-strip-types examples/orders.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc",
     "test": "npm run build && node --test test/*.test.mjs",

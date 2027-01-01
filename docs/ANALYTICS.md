@@ -1,5 +1,7 @@
 # Aggregates and windows
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md)
+
 Use `aggregate` for one result per group. Use `window` to keep each input row
 and append results for its partition. Both accept column names and expressions.
 A callback gives each input column its inferred TypeScript type.
