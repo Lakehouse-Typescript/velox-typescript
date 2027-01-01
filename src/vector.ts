@@ -389,7 +389,7 @@ export class DecodedVector<T = unknown> {
   }
 }
 
-type Validity = ArrayLike<boolean | number>;
+export type Validity = ArrayLike<boolean | number>;
 
 abstract class NestedVector<T> extends Vector<T> {
   readonly #offsets: Uint32Array;

@@ -40,7 +40,7 @@ const takesValue = {
   lastValue: true,
   nthValue: true,
 };
-type WindowKind = keyof typeof takesValue;
+export type WindowKind = keyof typeof takesValue;
 export type WindowOffset = number | bigint | null | Expr;
 
 function normalizeOffset(kind: WindowKind, value: unknown): number | null {

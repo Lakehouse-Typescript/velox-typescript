@@ -1,10 +1,11 @@
 export { VeloxError, type ErrorCode } from './errors.js';
 export * from './vector.js';
 export * from './expression.js';
-export { agg, Aggregate, type AggregateInput } from './aggregate.js';
+export { agg, Aggregate, type AggregateInput, type AggregateKind } from './aggregate.js';
 export { win, WindowFunction, type WindowSpec, type WindowFrame, type WindowOffset } from './window.js';
 export type { SortKey } from './order.js';
 export type { ExecutionContext, ExecutionOptions, OperatorStats } from './execution.js';
 export type { JoinKeys, JoinOptions, JoinType } from './join.js';
 export type { OrderBy, UnnestOptions } from './operators.js';
 export * from './plan.js';
+export type { WindowKind } from './window.js';

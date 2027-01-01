@@ -25,7 +25,7 @@ const arity = {
   stddev: 1,
   stddevPop: 1,
 };
-type AggregateKind = keyof typeof arity;
+export type AggregateKind = keyof typeof arity;
 
 declare const resultType: unique symbol;
 
