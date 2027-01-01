@@ -63,7 +63,7 @@ export async function reconcile(bytes, salesIPC, creditsIPC) {
 }
 ```
 
-An inner or left join matches every pair with equal, non-null keys. Composite keys can combine several columns, such as a city and a trip ID. A left join retains sales with no matching credit and gives them null credit fields. Repeated source names stay distinct because each reference uses its position within its immediate input.
+An inner or left join matches every pair with equal, non-null keys. Composite keys can combine several columns, such as a city and a trip ID. A left join retains every sale and fills unmatched credit fields with nulls. Repeated source names stay distinct because each reference uses its position within its immediate input.
 
 | Measure | Input | Result |
 | --- | --- | --- |
