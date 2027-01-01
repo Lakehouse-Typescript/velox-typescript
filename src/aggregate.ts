@@ -1,7 +1,7 @@
 import { VeloxError } from './errors.js';
 import type { ExecutionContext } from './execution.js';
 import { col, evaluateAll, Expr, ifElse } from './expression.js';
-import { compareValues, keyOf } from './keys.js';
+import { compareValues, keyOf, singleKey, type HashKey } from './keys.js';
 import { NumericTotals } from './numeric.js';
 import { RowVector, type Vector } from './vector.js';
 
@@ -143,7 +143,7 @@ function requireBoolean(value: unknown, name: string): boolean {
 // retain entries as the group grows.
 export class AggregateState {
   private readonly kind: AggregateKind;
-  private readonly seen?: Set<string>;
+  private readonly seen?: Set<HashKey>;
   private readonly values?: unknown[];
   private readonly retain?: () => void;
   private count = 0;
@@ -169,7 +169,7 @@ export class AggregateState {
     const key = args.length === 2 ? args[1].get(row) : x;
     if (key == null && this.kind !== 'arrayAgg') return;
     if (this.seen) {
-      const id = keyOf(args.length === 2 ? [x, key] : [x]);
+      const id = args.length === 2 ? keyOf([x, key]) : singleKey(x);
       if (this.seen.has(id)) return;
       this.retain?.();
       this.seen.add(id);
@@ -297,12 +297,12 @@ export async function* aggregateBatches(
   context: ExecutionContext,
 ): AsyncIterable<RowVector> {
   const functions = Object.values(measures);
-  const groups = new Map<string, Group>();
+  const groups = new Map<HashKey, Group>();
   let retained = 0;
   function retain() {
     context.reserve(++retained);
   }
-  function create(id: string, values: unknown[]): Group {
+  function create(id: HashKey, values: unknown[]): Group {
     retain();
     const group = { keys: values, states: functions.map((m) => new AggregateState(m, retain)) };
     groups.set(id, group);
@@ -316,7 +316,11 @@ export async function* aggregateBatches(
     for (let row = 0; row < batch.length; row++) {
       if ((row & 1023) === 0) context.check();
       let group = global;
-      if (!group) {
+      if (!group && columns.length === 1) {
+        const value = columns[0].get(row);
+        const id = singleKey(value);
+        group = groups.get(id) ?? create(id, [value]);
+      } else if (!group) {
         const values = columns.map((column) => column.get(row));
         const id = keyOf(values);
         group = groups.get(id) ?? create(id, values);

@@ -1,6 +1,6 @@
 import { checkInteger, VeloxError } from './errors.js';
 import { fields, gather, node, requireFields, requireSchema, type PlanNode } from './execution.js';
-import { keyOf } from './keys.js';
+import { rowKey, type HashKey } from './keys.js';
 import { compareKey, normalizeOrder, rowComparator, type SortKey } from './order.js';
 import { RowVector } from './vector.js';
 
@@ -136,12 +136,12 @@ export function distinctNode(source: PlanNode, names: readonly string[]): PlanNo
   const keys = fields(names);
   requireFields(source.names, keys);
   return node('Distinct', keys.join(', '), source.names, [source], async function* ([input], ctx) {
-    const seen = new Set<string>();
+    const seen = new Set<HashKey>();
     for await (const batch of input) {
       const columns = keys.map((name) => batch.column(name));
       const indices: number[] = [];
       for (let i = 0; i < batch.length; i++) {
-        const key = keyOf(columns.map((column) => column.get(i)));
+        const key = rowKey(columns, i);
         if (!seen.has(key)) {
           ctx.reserve(seen.size + 1);
           seen.add(key);
@@ -171,11 +171,11 @@ export function setNode(
         yield* right;
         return;
       }
-      const counts = new Map<string, number>();
+      const counts = new Map<HashKey, number>();
       for await (const batch of right) {
         const columns = batch.names.map((name) => batch.column(name));
         for (let i = 0; i < batch.length; i++) {
-          const key = keyOf(columns.map((c) => c.get(i)));
+          const key = rowKey(columns, i);
           counts.set(key, (counts.get(key) ?? 0) + 1);
           ctx.reserve(counts.size);
         }
@@ -184,7 +184,7 @@ export function setNode(
         const columns = batch.names.map((name) => batch.column(name));
         const indices: number[] = [];
         for (let i = 0; i < batch.length; i++) {
-          const key = keyOf(columns.map((c) => c.get(i)));
+          const key = rowKey(columns, i);
           const count = counts.get(key) ?? 0;
           if (op === 'Intersect' ? count > 0 : count === 0) indices.push(i);
           if (all) {

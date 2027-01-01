@@ -1,7 +1,7 @@
 import { VeloxError } from './errors.js';
 import { fields, gather, node, requireFields, type PlanNode } from './execution.js';
 import { Expr } from './expression.js';
-import { keyOf } from './keys.js';
+import { rowKey, type HashKey } from './keys.js';
 import { ConstantVector, RowVector } from './vector.js';
 
 export type JoinType = 'inner' | 'left' | 'right' | 'full' | 'semi' | 'anti';
@@ -100,16 +100,15 @@ export function joinNode(
     [left, right],
     async function* ([probeInput, buildInput], ctx) {
       const build = await gather(buildInput, right.names, ctx);
-      const index = new Map<string, number[]>();
+      const index = new Map<HashKey, number[]>();
       const buildColumns = buildKeys.map((name) => build.column(name));
       let hasNull = false;
       for (let i = 0; i < build.length; i++) {
-        const values = buildColumns.map((column) => column.get(i));
-        if (!nullsEqual && values.includes(null)) {
+        const key = rowKey(buildColumns, i, !nullsEqual);
+        if (!nullsEqual && key === null) {
           hasNull = true;
           continue;
         }
-        const key = keyOf(values);
         const bucket = index.get(key);
         if (bucket) bucket.push(i);
         else index.set(key, [i]);
@@ -121,10 +120,10 @@ export function joinNode(
         let l: number[] = [];
         let r: (number | null)[] = [];
         for (let i = 0; i < probe.length; i++) {
-          const values = probeColumns.map((column) => column.get(i));
-          const hasNullKey = values.includes(null);
+          const key = rowKey(probeColumns, i, !nullsEqual);
+          const hasNullKey = key === null;
           if (nullAware && hasNullKey && build.length) continue;
-          const hits = !nullsEqual && hasNullKey ? undefined : index.get(keyOf(values));
+          const hits = !nullsEqual && hasNullKey ? undefined : index.get(key);
           let any = false;
           if (hits && probeOnly && !filter) any = true;
           else if (hits) {

@@ -10,7 +10,7 @@ import {
 import { checkInteger, VeloxError } from './errors.js';
 import { requireFields, type ExecutionContext } from './execution.js';
 import { evaluateAll, Expr } from './expression.js';
-import { keyOf } from './keys.js';
+import { rowKey, type HashKey } from './keys.js';
 import { normalizeOrder, rowComparator, type SortKey } from './order.js';
 import { RowVector, type Vector } from './vector.js';
 
@@ -150,10 +150,10 @@ function partitions(
 ): Iterable<number[]> {
   if (!names.length) return [Array.from({ length: batch.length }, (_, i) => i)];
   const columns = names.map((name) => batch.column(name));
-  const groups = new Map<string, number[]>();
+  const groups = new Map<HashKey, number[]>();
   for (let i = 0; i < batch.length; i++) {
     if ((i & 1023) === 0) context.check();
-    const key = keyOf(columns.map((column) => column.get(i)));
+    const key = rowKey(columns, i);
     const group = groups.get(key);
     if (group) group.push(i);
     else groups.set(key, [i]);

@@ -384,3 +384,24 @@ test('nonfinite totals retain IEEE arithmetic and malformed window specs fail at
   assert.deepEqual(await q.aggregate([], total).toRows(), [{ n: NaN }]);
   assert.throws(() => q.window({}, { wrong: col('x') }), { code: 'INVALID_ARGUMENT' });
 });
+
+test('single-key joins, groups and sets agree across primitive and structural keys', async () => {
+  const keys = [0, NaN, 1, 1n, true, '1', '[]', [], 'D0;', new Date(0), 'n', null];
+  const right = fromColumns({ k: keys, id: keys.map((_, i) => i) });
+  const left = fromColumns({ k: [-0, ...keys.slice(1)] });
+  const options = { batchSize: 3 };
+  const joined = await left.hashJoin(right, ['k'], { nullsEqual: true }).toRows(options);
+  assert.deepEqual(
+    joined.map((r) => r.id),
+    keys.map((_, i) => i),
+  );
+  assert.equal((await left.hashJoin(right, ['k']).toRows(options)).length, keys.length - 1);
+  assert.deepEqual(await left.except(right.select('k')).toRows(options), []);
+  const groups = await fromColumns({ k: [...keys, ...keys, -0] })
+    .aggregate(['k'], { n: agg.count() })
+    .toRows(options);
+  assert.deepEqual(
+    groups,
+    keys.map((k, i) => ({ k, n: i === 0 ? 3 : 2 })),
+  );
+});

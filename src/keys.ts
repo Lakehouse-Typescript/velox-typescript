@@ -1,4 +1,5 @@
 import { VeloxError } from './errors.js';
+import type { Vector } from './vector.js';
 
 // Tags distinguish e.g. the string "1", a number and a bigint. Length prefixes
 // let strings contain any delimiter, including those used by the encoding.
@@ -50,6 +51,22 @@ function encode(value: unknown, seen?: Set<object>): string {
   }
   seen.delete(value);
   return key;
+}
+
+// Map and Set already compare numbers with the required NaN and signed-zero
+// semantics. Keep strings tagged so they cannot collide with encoded objects.
+export type HashKey = number | bigint | boolean | string | null;
+
+export function singleKey(value: unknown): HashKey {
+  if (value == null) return null;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return value;
+  return encode(value);
+}
+
+export function rowKey(columns: readonly Vector[], row: number, rejectNull = false): HashKey {
+  if (columns.length === 1) return singleKey(columns[0].get(row));
+  const values = columns.map((column) => column.get(row));
+  return rejectNull && values.includes(null) ? null : keyOf(values);
 }
 
 export function keyOf(values: readonly unknown[]): string {
