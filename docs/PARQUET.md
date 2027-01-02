@@ -5,7 +5,7 @@
 The optional `velox-typescript/parquet` entry point uses `parquet-typescript` for metadata, projected reads and streaming writes. Install it alongside the core package.
 
 ```sh
-npm install parquet-typescript
+npm install 'parquet-typescript@>=0.6.0'
 ```
 
 ## Filter before projecting
@@ -35,6 +35,7 @@ console.log(await paid.toRows()); // [{ id: 9007199254740993n }]
 
 ## Inputs and output
 
+- Projected Parquet batches feed Velox vectors directly. The execution batch size sets the maximum rows per batch, and each batch owns its column data.
 - `await fromParquet(source, options?)` accepts a local path, file URL, `Uint8Array`, `ArrayBuffer` or range source. A range source exposes `size` and either `readRange(offset, length, signal?)` or asynchronous `read(offset, length, signal?)`. Return exactly the requested bytes.
 - Pass an OpenDAL snapshot directly with `await fromParquet(op.openSnapshot(receipt), { columns: ['id'], limit: 10 })`. Keep the snapshot stable and the operator open while executing the plan. The caller owns the range source.
 - Explicit `columns` allow planning before the first read. Inferred names come from the file footer. Each execution opens a fresh scan. An early limit closes the file as soon as downstream has enough rows.

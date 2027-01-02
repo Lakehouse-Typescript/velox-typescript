@@ -20,6 +20,56 @@ const rows = [
 ];
 const bytes = writeParquet(schema, rows);
 
+test('Parquet batches preserve projection order, retained values and zero-column cardinality', async () => {
+  const ints = Array.from({ length: 2051 }, (_, id) => ({ id, units: id % 17 }));
+  const data = writeParquet(
+    ['id', 'units'].map((name) => ({ name, type: 'int', required: true })),
+    ints,
+    { compression: 'snappy' },
+  );
+  const input = await fromParquet(data, { columns: ['units', 'id'] });
+  const batches = await Array.fromAsync(input.batches({ batchSize: 257 }));
+  assert.ok(batches.every((b) => b.length <= 257 && b.length > 0));
+  assert.deepEqual(batches[0].names, ['units', 'id']);
+  assert.deepEqual(
+    batches.flatMap((b) => [...b]),
+    ints,
+  );
+  assert.deepEqual(await input.limit(3, 256).toRows({ batchSize: 257 }), ints.slice(256, 259));
+  const empty = await fromParquet(data, { columns: [], limit: 13 });
+  assert.deepEqual(await empty.aggregate([], { n: agg.count() }).toRows({ batchSize: 5 }), [{ n: 13 }]);
+});
+
+test('nested fields keep their parent and filter-only columns stay private', async () => {
+  const data = writeParquet(
+    [
+      { name: 'id', type: 'int', required: true },
+      {
+        name: 'info',
+        type: {
+          type: 'struct',
+          fields: [
+            { name: 'city', type: 'string' },
+            { name: 'units', type: 'int' },
+          ],
+        },
+      },
+    ],
+    rows.map(({ city, units }, id) => ({ id, info: { city, units } })),
+  );
+  const input = await fromParquet(data, {
+    columns: [
+      ['info', 'units'],
+      ['info', 'city'],
+    ],
+    filter: { column: 'id', op: 'gte', value: 1 },
+  });
+  assert.deepEqual(
+    await input.toRows({ batchSize: 1 }),
+    rows.slice(1).map(({ city, units }) => ({ info: { city, units } })),
+  );
+});
+
 test('real parquet file, projected reads, filter pushdown, stable typed round trips', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'velox-'));
   try {

@@ -1,15 +1,9 @@
 import { VeloxError } from './errors.js';
+import { batchBinder, isRowError, rowFailure, type Bound, type Mapping } from './binding.js';
 import { equalValues } from './keys.js';
 import type { SortKey } from './order.js';
 import { boolean, castValue, functions, type CastType, type CastTypes } from './scalars.js';
-import {
-  ConstantVector,
-  DictionaryVector,
-  FlatVector,
-  RowIndices,
-  type RowVector,
-  type Vector,
-} from './vector.js';
+import { ConstantVector, DictionaryVector, FlatVector, type RowVector, type Vector } from './vector.js';
 
 export type { CastType, CastTypes };
 type Read = (row: number) => unknown;
@@ -224,13 +218,6 @@ function cast<K extends CastType>(input: Expr, type: K, safe: boolean): Expr<Cas
       throw error;
     }
   });
-}
-
-function isRowError(error: unknown): error is VeloxError {
-  return (
-    error instanceof VeloxError &&
-    (error.code === 'EXPRESSION' || error.code === 'ARITHMETIC' || error.code === 'TYPE')
-  );
 }
 
 // A decisive value masks an earlier row error as well as an unknown value.
@@ -455,88 +442,24 @@ export function scalar<A extends unknown[], T>(
     compute(name, args, bind, deterministic);
 }
 
-function memoize(read: Read): Read {
-  let last = -1;
-  let value: unknown;
-  let failure: VeloxError | undefined;
-  return (row) => {
-    if (row !== last) {
-      failure = undefined;
-      try {
-        value = read(row);
-      } catch (error) {
-        if (!isRowError(error)) throw error;
-        failure = error;
-      }
-      last = row;
-    }
-    if (failure) throw failure;
-    return value;
-  };
-}
-
-// A constant input is compatible with any dictionary. Other columns can
-// share a result mapping only when they use the exact same gather operation.
-type Mapping = 'constant' | RowIndices | undefined;
-interface Bound {
-  read: Read;
-  mapping: Mapping;
-}
-
-function sharedMapping(inputs: Bound[]): Mapping {
-  let mapping: Mapping = 'constant';
-  for (const input of inputs) {
-    if (input.mapping === 'constant') continue;
-    if (mapping !== 'constant' && mapping !== input.mapping) return undefined;
-    mapping = input.mapping;
-  }
-  return mapping;
-}
-
 function outputVector(values: unknown[], mapping: Mapping, length: number): Vector {
   if (mapping === 'constant') return new ConstantVector(values[0], length);
-  if (!mapping) return new FlatVector(values);
+  if (!mapping) return new FlatVector(values, { copy: false });
 
   // Null dictionary indices can produce values for is_null, coalesce and IF.
   // Give those rows one extra dictionary slot only when they need it.
   if (values[mapping.sourceLength] != null) {
     const indices = new Uint32Array(length);
     for (let i = 0; i < length; i++) indices[i] = mapping.get(i) ?? mapping.sourceLength;
-    return new DictionaryVector(new FlatVector(values), indices);
+    return new DictionaryVector(new FlatVector(values, { copy: false }), indices);
   }
   values.length = mapping.sourceLength;
-  return new DictionaryVector(new FlatVector(values), mapping);
+  return new DictionaryVector(new FlatVector(values, { copy: false }), mapping);
 }
 
 /** Evaluate a set of expressions together. Sharing an expression object reuses its result within each row. */
 export function evaluateAll(batch: RowVector, expressions: readonly Expr[]): Vector[] {
-  const bound = new Map<Expr, Bound>();
-  function bind(expr: Expr): Bound {
-    const previous = bound.get(expr);
-    if (previous) return previous;
-    const node = expr.node;
-    let result: Bound;
-    if (node.kind === 'literal') result = { read: () => node.value, mapping: 'constant' };
-    else if (node.kind === 'column') {
-      const vector = batch.column(node.name);
-      const mapping =
-        vector instanceof ConstantVector
-          ? 'constant'
-          : vector instanceof DictionaryVector && vector.base.length < batch.length
-            ? vector.indices
-            : undefined;
-      result = { read: (row) => vector.get(row), mapping };
-    } else {
-      const inputs = node.args.map(bind);
-      result = {
-        read: memoize(node.bind(inputs.map((input) => input.read))),
-        mapping: node.deterministic ? sharedMapping(inputs) : undefined,
-      };
-    }
-    bound.set(expr, result);
-    return result;
-  }
-
+  const bind = batchBinder(batch);
   const results: Vector[] = [];
   const computed: (Bound & { index: number; values: unknown[] })[] = [];
   expressions.forEach((expr, index) => {
@@ -559,8 +482,7 @@ export function evaluateAll(batch: RowVector, expressions: readonly Expr[]): Vec
       try {
         values[slot] = read(row);
       } catch (error) {
-        if (!isRowError(error)) throw error;
-        throw new VeloxError(error.code, `${error.message} at row ${row}`, error);
+        rowFailure(error, row);
       }
     }
   }

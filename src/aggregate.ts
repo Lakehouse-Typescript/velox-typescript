@@ -165,7 +165,11 @@ export class AggregateState {
       if (selected == null || !requireBoolean(selected, 'Aggregate filter')) return;
     }
 
-    const x = args.length ? args[0].get(row) : true;
+    if (!args.length) {
+      this.count++;
+      return;
+    }
+    const x = args[0].get(row);
     const key = args.length === 2 ? args[1].get(row) : x;
     if (key == null && this.kind !== 'arrayAgg') return;
     if (this.seen) {

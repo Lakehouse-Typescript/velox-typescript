@@ -13,6 +13,7 @@ import {
   type OperatorStats,
   type PlanNode,
 } from './execution.js';
+import { evaluateFilter } from './binding.js';
 import { col, evaluateAll, Expr } from './expression.js';
 import { joinNode, type JoinKeys, type JoinOptions } from './join.js';
 import {
@@ -142,14 +143,7 @@ export class PlanBuilder<R extends object = Row> {
     return new PlanBuilder(
       node('Filter', String(expr), this.names, [this.#root], async function* ([input]) {
         for await (const batch of input) {
-          const mask = expr.evaluate(batch);
-          const indices: number[] = [];
-          for (let i = 0; i < batch.length; i++) {
-            const value = mask.get(i);
-            if (value === true) indices.push(i);
-            else if (value !== false && value !== null)
-              throw new VeloxError('TYPE', 'Filter must evaluate to a boolean');
-          }
+          const indices = evaluateFilter(batch, expr);
           if (indices.length) yield indices.length === batch.length ? batch : batch.take(indices);
         }
       }),

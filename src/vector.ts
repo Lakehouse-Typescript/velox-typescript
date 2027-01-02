@@ -234,8 +234,13 @@ class ConcatVector<T> extends Vector<T> {
 export class FlatVector<T = unknown> extends Vector<T> {
   readonly #values: ArrayLike<T | null | undefined>;
 
-  constructor(values: ArrayLike<T | null | undefined>) {
+  /** With copy: false the caller transfers ownership and must leave the buffer unchanged. */
+  constructor(values: ArrayLike<T | null | undefined>, { copy = true } = {}) {
     super(values?.length, 'flat');
+    if (!copy) {
+      this.#values = values;
+      return;
+    }
     // Preserve the physical width of typed input, including bigint columns and Buffer views.
     this.#values = ArrayBuffer.isView(values)
       ? (Uint8Array.prototype.slice.call(values) as unknown as ArrayLike<T>)

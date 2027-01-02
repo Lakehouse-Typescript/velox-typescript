@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PlanBuilder,
+  FlatVector,
+  ConstantVector,
   RowVector,
   LazyVector,
   VeloxError,
@@ -11,10 +13,60 @@ import {
   fromRows,
   lit,
   scan,
+  scalar,
   values,
   win,
 } from 'velox-typescript';
 import { VeloxError as ErrorExport } from 'velox-typescript/errors';
+
+test('filter reuses encoded predicates and shared calls while preserving row errors', async () => {
+  let calls = 0;
+  const even = scalar(
+    'even',
+    (n) => {
+      calls++;
+      return n % 2 === 0;
+    },
+    { deterministic: true },
+  );
+  const encoded = new FlatVector([2, 3]).take([1, 0, null, 0, 1, null]);
+  const input = fromColumns({ x: encoded, y: new ConstantVector(2, 6) });
+  assert.deepEqual(await input.filter(even(col('x'))).toRows(), [
+    { x: 2, y: 2 },
+    { x: 2, y: 2 },
+  ]);
+  assert.equal(calls, 2);
+  assert.equal((await input.filter(even(col('y'))).toRows()).length, 6);
+  assert.equal(calls, 3);
+  const plain = fromColumns({ x: [1, 2, 3, 4] });
+  const shared = even(col('x'));
+  assert.deepEqual(await plain.filter(shared.and(shared)).toRows(), [{ x: 2 }, { x: 4 }]);
+  assert.equal(calls, 7);
+  await assert.rejects(
+    fromColumns({ x: [2, 'oops'] })
+      .filter(col('x').gt(1))
+      .toRows(),
+    {
+      code: 'TYPE',
+      message: /at row 1/,
+    },
+  );
+});
+
+test('grouping distinguishes strings that resemble structural keys and filtered counts', async () => {
+  const keys = ['', '\0', '\0\0', '\0[dn]', '\0[d1;]', [1], [1], 'x', 'x'];
+  const result = await fromColumns({ key: keys, flag: keys.map((_, i) => i % 2 === 0) })
+    .aggregate(['key'], { count: agg.count().filter(col('flag')) })
+    .toRows({ batchSize: 3 });
+  assert.deepEqual(
+    result.map((r) => r.key),
+    [...keys.slice(0, 6), 'x'],
+  );
+  assert.deepEqual(
+    result.map((r) => r.count),
+    [1, 0, 1, 0, 1, 1, 1],
+  );
+});
 
 test('typed plan operations compose across batch boundaries and are reusable', async () => {
   const input = fromRows([

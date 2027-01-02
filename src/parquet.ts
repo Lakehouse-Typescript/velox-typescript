@@ -1,7 +1,7 @@
 import { open, type FileHandle } from 'node:fs/promises';
 import {
   readParquetLayout,
-  streamParquet,
+  streamParquetBatches,
   writeParquetStream,
   type ParquetReadOptions,
   type ParquetSchema,
@@ -11,7 +11,7 @@ import {
 import { VeloxError } from './errors.js';
 import { fields, requireSchema, type ExecutionOptions } from './execution.js';
 import { scan, type PlanBuilder } from './plan.js';
-import { RowVector, type Row } from './vector.js';
+import { FlatVector, RowVector, type Row } from './vector.js';
 
 export interface RangeSource {
   readonly size: number;
@@ -126,15 +126,17 @@ export async function fromParquet(
         request?.throwIfAborted();
         const { file, handle } = await openRange(source);
         try {
-          let rows: Row[] = [];
-          for await (const row of streamParquet(file, { ...snapshot, signal: request })) {
-            rows.push(row);
-            if (rows.length === ctx.batchSize) {
-              yield RowVector.fromRows(rows, names);
-              rows = [];
+          const settings = { ...snapshot, signal: request, batchRows: ctx.batchSize };
+          for await (const { columns, rowCount } of streamParquetBatches(file, settings)) {
+            const vectors = new Map<string, FlatVector>();
+            for (const name of names) {
+              const values = columns[name];
+              if (!Object.hasOwn(columns, name) || !values)
+                throw new VeloxError('SCHEMA', 'Missing Parquet column ' + name);
+              vectors.set(name, new FlatVector(values, { copy: false }));
             }
+            yield new RowVector(vectors, rowCount);
           }
-          if (rows.length) yield RowVector.fromRows(rows, names);
         } finally {
           await handle?.close();
         }

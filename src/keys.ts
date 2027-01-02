@@ -53,14 +53,15 @@ function encode(value: unknown, seen?: Set<object>): string {
   return key;
 }
 
-// Map and Set already compare numbers with the required NaN and signed-zero
-// semantics. Keep strings tagged so they cannot collide with encoded objects.
+// Reserve a leading NUL for structural keys. Ordinary strings can go straight
+// into the hash table, and doubling a leading NUL keeps every string distinct.
 export type HashKey = number | bigint | boolean | string | null;
 
 export function singleKey(value: unknown): HashKey {
   if (value == null) return null;
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return value;
-  return encode(value);
+  if (typeof value === 'string') return value.charCodeAt(0) === 0 ? '\0' + value : value;
+  return '\0' + encode(value);
 }
 
 export function rowKey(columns: readonly Vector[], row: number, rejectNull = false): HashKey {
