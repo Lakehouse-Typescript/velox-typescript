@@ -1,3 +1,4 @@
+import type { ProjectedFields } from './projection.js';
 import { Aggregate, aggregateBatches, validateAggregates } from './aggregate.js';
 import { VeloxError } from './errors.js';
 import {
@@ -166,10 +167,10 @@ export class PlanBuilder<R extends object = Row> {
     );
   }
 
-  select<K extends Keys<R>>(...names: K[]): PlanBuilder<Pick<R, K>> {
+  select<const K extends readonly Keys<R>[]>(...names: K): PlanBuilder<ProjectedFields<R, K>> {
     fields(names);
     return this.project(Object.fromEntries(names.map((name) => [name, col(name)]))) as PlanBuilder<
-      Pick<R, K>
+      ProjectedFields<R, K>
     >;
   }
 
@@ -222,10 +223,10 @@ export class PlanBuilder<R extends object = Row> {
     return new PlanBuilder(unnestNode(this.#root, name, as ?? name, options ?? {}));
   }
 
-  aggregate<K extends Keys<R>, M extends Measures>(
-    keys: readonly K[],
+  aggregate<const K extends readonly Keys<R>[], M extends Measures>(
+    keys: K,
     measures: Build<R, M>,
-  ): PlanBuilder<Pick<R, K> & Results<M>> {
+  ): PlanBuilder<ProjectedFields<R, K> & Results<M>> {
     const groupBy = fields(keys);
     requireFields(this.names, groupBy);
     const specs = { ...build(this.names, measures) };

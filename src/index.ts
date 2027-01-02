@@ -1,4 +1,4 @@
-export { VeloxError, type ErrorCode } from './errors.js';
+export { VeloxError, type ErrorCode, isVeloxError } from './errors.js';
 export * from './vector.js';
 export * from './expression.js';
 export { agg, Aggregate, type AggregateInput, type AggregateKind } from './aggregate.js';

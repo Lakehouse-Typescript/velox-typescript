@@ -112,3 +112,13 @@ const distinctTables: PlanBuilder = fromSubstrait(relational, ([name]) =>
 // @ts-expect-error Each branch must return a plan.
 fromSubstrait(relational, ([name]) => (name === 'orders' ? plan : null));
 void distinctTables;
+
+declare const fields: ('id' | 'city')[];
+const [picked] = await plan.select('price', ...fields).toRows();
+picked.price.toString();
+// @ts-expect-error The list can omit city.
+picked.city.toUpperCase();
+const [dynamicGroup] = await plan.aggregate(fields, { n: agg.count() }).toRows();
+dynamicGroup.n.toFixed();
+// @ts-expect-error A measure is guaranteed, a dynamic group key is not.
+dynamicGroup.city.toUpperCase();
