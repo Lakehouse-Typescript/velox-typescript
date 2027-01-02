@@ -1,4 +1,4 @@
-# Velox TypeScript
+# Velox TypeScript - Run vectorized queries on columnar data in Node.js
 
 Build [Velox-style queries](https://facebookincubator.github.io/velox/velox-in-10-min.html) over columns of data in TypeScript. Filter, join or aggregate a batch, then inspect how many rows each step processed. The core runs in one Node.js process, keeps operator state in memory and uses the Node.js standard library.
 
